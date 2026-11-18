@@ -14,7 +14,7 @@ import (
 
 type CreateTodoInput struct {
 	Title    string     `json:"title" binding:"required"`
-	Priority string     `json:"priority" binding:"omitmepty,oneof=low medium high"`
+	Priority string     `json:"priority" binding:"omitempty,oneof=low medium high"`
 	DueDate  *time.Time `json:"due_date"`
 }
 
@@ -79,7 +79,7 @@ func UpdateTodo(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Todo not found"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error", "Database error"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
 
@@ -91,7 +91,10 @@ func UpdateTodo(c *gin.Context) {
 
 	updates := make(map[string]interface{})
 	if input.Title != nil {
-		updates["title"] = *input.Completed
+		updates["title"] = *input.Title
+	}
+	if input.Completed != nil {
+		updates["completed"] = *input.Completed
 	}
 	if input.Priority != nil {
 		updates["priority"] = *input.Priority

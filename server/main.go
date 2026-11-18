@@ -1,27 +1,32 @@
 package main
+
 import (
 	"log"
+	"net/http"
+
 	"meapi/server/database"
 	"meapi/server/handlers"
+
 	"github.com/gin-gonic/gin"
 )
 
 func CORSMiddleware() gin.HandlerFunc {
-	c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
-	c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-	c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length,
-		Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
-	c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PULL, DELETE, PATCH")
+	return func(c *gin.Context) {
+		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
+		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
+		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
+		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE, PATCH")
 
-	if c.Request.Method == "OPTIONS" {
-		c.AbortWithStatus(http.StatusNoContent)
-		return
+		if c.Request.Method == "OPTIONS" {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
 	}
-	c.Next()
 }
 
 func main() {
-	log.Println("[meapi] Starting database initialization..")
+	log.Println("[meapi] Starting database initialization...")
 	database.InitDB()
 
 	r := gin.Default()
@@ -30,16 +35,25 @@ func main() {
 
 	r.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
-			"status": "healthy",
+			"status":  "healthy",
 			"service": "meapi-core",
 		})
 	})
 
-	v1 := r.Group("/api/v1") {
+	v1 := r.Group("/api/v1")
+	{
 		wellbeing := v1.Group("/wellbeing")
 		{
 			wellbeing.POST("/browser", handlers.SyncBrowserTime)
 			wellbeing.GET("/summary", handlers.GetWellbeingSummary)
+		}
+
+		todos := v1.Group("/todos")
+		{
+			todos.GET("", handlers.GetTodos)
+			todos.POST("", handlers.CreateTodo)
+			todos.PUT("/:id", handlers.UpdateTodo)
+			todos.DELETE("/:id", handlers.DeleteTodo)
 		}
 	}
 

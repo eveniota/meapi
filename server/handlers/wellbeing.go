@@ -13,7 +13,7 @@ import (
 type SyncBrowserPayload struct {
 	Logs []struct {
 		Domain      string `json:"domain" binding:"required"`
-		Date        string `json:"data" binding:"required"`
+		Date        string `json:"date" binding:"required"`
 		Hour        int    `json:"hour"`
 		DurationSec int    `json:"duration_sec" binding:"required"`
 	} `json:"logs" binding:"required"`
@@ -51,7 +51,7 @@ func SyncBrowserTime(c *gin.Context) {
 
 		if err != nil {
 			tx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch summary"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upsert wellbeing log"})
 			return
 		}
 	}
@@ -63,7 +63,7 @@ func SyncBrowserTime(c *gin.Context) {
 	})
 }
 
-func GetWellBeingSummary(c *gin.Context) {
+func GetWellbeingSummary(c *gin.Context) {
 	type DailyTotal struct {
 		Date     string `json:"date"`
 		TotalSec int    `json:"total_sec"`
@@ -73,7 +73,7 @@ func GetWellBeingSummary(c *gin.Context) {
 	err := database.DB.Model(&models.WellbeingLog{}).
 		Select("date, sum(duration_sec) as total_sec").
 		Group("date").
-		Order("data desc").
+		Order("date desc").
 		Limit(30).
 		Scan(&totals).Error
 
