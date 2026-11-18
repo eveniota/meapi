@@ -1,4 +1,5 @@
 package services
+
 import (
 	"fmt"
 	"log"
@@ -16,134 +17,144 @@ import (
 var bot *tgbotapi.BotAPI
 var chatID int64
 
-func initTelegram() {
+func InitTelegram() {
 	token := os.Getenv("TELEGRAM_BOT_TOKEN")
 	chatIDStr := os.Getenv("TELEGRAM_CHAT_ID")
 
 	if token == "" || chatIDStr == "" {
-        log.Println("[Telegram] ⚠ TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set. Running in
-        log-only mode.")
-        return
-    }
+		log.Printf("[Telegram] ⚠️ TELEGRAM_BOT_TOKEN (present: %v) or TELEGRAM_CHAT_ID (present: %v) not set in env. Running in log-only mode.\n", token != "", chatIDStr != "")
+		return
+	}
 
-    var err error
-    chatID, err = strconv.ParseInt(chatIDStr, 10, 64)
-    if err != nil {
-    	log.Printf("[Telegram] Invalid")
-     	return
-    }
+	var err error
+	chatID, err = strconv.ParseInt(chatIDStr, 10, 64)
+	if err != nil {
+		log.Printf("[Telegram Error] Invalid TELEGRAM_CHAT_ID '%s': %v\n", chatIDStr, err)
+		return
+	}
 
-    bot, err = tgbotapi.NewBotAPI(token)
-    if err != nil {
-        log.Printf("[Telegram] Failed to connect: %v\n", err)
-        return
-    }
+	bot, err = tgbotapi.NewBotAPI(token)
+	if err != nil {
+		log.Printf("[Telegram Error] Failed to connect to Telegram: %v\n", err)
+		return
+	}
 
-    log.Printf("[Telegram] Connected as @%s\n", bot.Self.UserName)
-    go startTelegramListener()
+	log.Printf("[Telegram] ✅ Connected as @%s (Listening for Chat ID: %d)\n", bot.Self.UserName, chatID)
+	go startTelegramListener()
 }
 
 func SendTelegramMessage(text string) {
 	if bot == nil {
-		log.Printf("[Telegram Log} %s\n", text)
+		log.Printf("[Telegram Log] %s\n", text)
 		return
 	}
 	msg := tgbotapi.NewMessage(chatID, text)
-	_, _ = bot.Send(msg)
+	msg.ParseMode = "Markdown"
+	if _, err := bot.Send(msg); err != nil {
+		log.Printf("[Telegram Error] Failed to send message: %v\n", err)
+	}
 }
 
 func SendBathAlert(hours float64) {
 	if bot == nil {
-    	log.Printf("[BATH ALERT] %.1f hours elapsed (>40h)\n", hours)
-	    return
+		log.Printf("[BATH ALERT] %.1f hours elapsed (>40h)\n", hours)
+		return
 	}
 
-	text := fmt.Sprintf("🚨 *BATH ALERT!*\nIt has been *%.1f hours* (>40h) since your last
-    bath.", hours)
-    msg := tgbotapi.NewMessage(chatID, text)
-    msg.ParseMode = "Markdown"
+	text := fmt.Sprintf("🚨 *BATH ALERT!*\nIt has been *%.1f hours* (>40h) since your last bath.", hours)
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ParseMode = "Markdown"
 
-    button := tgbotapi.NewInlineKeyboardButtonData("🚿 I Just Bathed", "bath_done")
-    keyboard := tgbotapi.NewInlineKeyboardMarkup(
-        tgbotapi.NewInlineKeyboardRow(button),
-    )
-    msg.ReplyMarkup = keyboard
+	button := tgbotapi.NewInlineKeyboardButtonData("🚿 I Just Bathed", "bath_done")
+	keyboard := tgbotapi.NewInlineKeyboardMarkup(
+		tgbotapi.NewInlineKeyboardRow(button),
+	)
+	msg.ReplyMarkup = keyboard
 
-    _, _ = bot.Send(msg)
+	if _, err := bot.Send(msg); err != nil {
+		log.Printf("[Telegram Error] Failed to send bath alert: %v\n", err)
+	}
 }
 
 func startTelegramListener() {
-     u := tgbotapi.NewUpdate(0)
-     u.Timeout = 60
+	u := tgbotapi.NewUpdate(0)
+	u.Timeout = 60
 
-     updates := bot.GetUpdatesChan(u)
+	updates := bot.GetUpdatesChan(u)
 
-     for update := range updates {
-         // 1. Handle button tap [🚿 I Just Bathed]
-         if update.CallbackQuery != nil {
-             if update.CallbackQuery.Data == "bath_done" {
-                 recordBath()
+	for update := range updates {
+		if update.CallbackQuery != nil {
+			log.Printf("[Telegram] Button tapped: %s from Chat ID: %d\n", update.CallbackQuery.Data, update.CallbackQuery.Message.Chat.ID)
+			if update.CallbackQuery.Data == "bath_done" {
+				recordBath()
 
-                 // Acknowledge the button tap on your phone
-                 callback := tgbotapi.NewCallback(update.CallbackQuery.ID, "Bath recorded!")
-                 bot.Request(callback)
+				callback := tgbotapi.NewCallback(update.CallbackQuery.ID, "Bath recorded!")
+				bot.Request(callback)
 
-                 // Send confirmation message
-                 nowStr := time.Now().Format("03:04 PM")
-                 reply := tgbotapi.NewMessage(chatID, fmt.Sprintf("✅ *Bath logged at %s!* Next
-                 alert in 40 hours.", nowStr))
-                 reply.ParseMode = "Markdown"
-                 bot.Send(reply)
-             }
-             continue
-         }
+				nowStr := time.Now().Format("03:04 PM")
+				reply := tgbotapi.NewMessage(chatID, fmt.Sprintf("✅ *Bath logged at %s!* Next alert in 40 hours.", nowStr))
+				reply.ParseMode = "Markdown"
+				if _, err := bot.Send(reply); err != nil {
+					log.Printf("[Telegram Error] Failed to send callback reply: %v\n", err)
+				}
+			}
+			continue
+		}
 
-         // 2. Handle text messages
-         if update.Message != nil {
-             // Ensure only you can talk to the bot
-             if update.Message.Chat.ID != chatID {
-                 continue
-             }
+		if update.Message != nil {
+			log.Printf("[Telegram] Received message: '%s' from Chat ID: %d\n", update.Message.Text, update.Message.Chat.ID)
 
-             text := strings.TrimSpace(strings.ToUpper(update.Message.Text))
+			if update.Message.Chat.ID != chatID {
+				log.Printf("[Telegram Security] Blocked message from unauthorized Chat ID: %d (expected: %d)\n", update.Message.Chat.ID, chatID)
+				continue
+			}
 
-             switch {
-             case text == "/BATH" || text == "BATH DONE":
-                 recordBath()
-                 nowStr := time.Now().Format("03:04 PM")
-                 msg := tgbotapi.NewMessage(chatID, fmt.Sprintf("✅ *Bath logged at %s!* Timer
-                 reset.", nowStr))
-                 msg.ParseMode = "Markdown"
-                 bot.Send(msg)
+			text := strings.TrimSpace(strings.ToUpper(update.Message.Text))
 
-             case text == "/START":
-                 msg := tgbotapi.NewMessage(chatID, "👋 *meapi connected!*\nI will remind you to
-                 drink water and track your bathing schedule.")
-                 msg.ParseMode = "Markdown"
-                 bot.Send(msg)
+			switch {
+			case text == "/BATH" || text == "BATH DONE":
+				recordBath()
+				nowStr := time.Now().Format("03:04 PM")
+				msg := tgbotapi.NewMessage(chatID, fmt.Sprintf("✅ *Bath logged at %s!* Timer reset.", nowStr))
+				msg.ParseMode = "Markdown"
+				if _, err := bot.Send(msg); err != nil {
+					log.Printf("[Telegram Error] Failed to send /bath response: %v\n", err)
+				}
 
-             case text == "/STATUS":
-                 var lastBath models.BathLog
-                 err := database.DB.Order("logged_at desc").First(&lastBath).Error
-                 if err != nil {
-                     msg := tgbotapi.NewMessage(chatID, "ℹ No bath history recorded yet.")
-                     bot.Send(msg)
-                 } else {
-                     hours := time.Since(lastBath.LoggedAt).Hours()
-                     msg := tgbotapi.NewMessage(chatID, fmt.Sprintf("ℹ Last bath was *%.1f hours
-                     ago*.", hours))
-                     msg.ParseMode = "Markdown"
-                     bot.Send(msg)
-                 }
-             }
-         }
-     }
- }
+			case text == "/START":
+				msg := tgbotapi.NewMessage(chatID, "👋 *meapi connected!*\nI will remind you to drink water and track your bathing schedule.")
+				msg.ParseMode = "Markdown"
+				if _, err := bot.Send(msg); err != nil {
+					log.Printf("[Telegram Error] Failed to send /start response: %v\n", err)
+				}
+
+			case text == "/STATUS":
+				var lastBath models.HabitLog
+				err := database.DB.Where("habit_type = ?", "bath").
+					Order("logged_at desc").
+					First(&lastBath).Error
+
+				if err != nil {
+					msg := tgbotapi.NewMessage(chatID, "ℹ️ No bath history recorded yet.")
+					bot.Send(msg)
+				} else {
+					hours := time.Since(lastBath.LoggedAt).Hours()
+					msg := tgbotapi.NewMessage(chatID, fmt.Sprintf("ℹ️ Last bath was *%.1f hours ago*.", hours))
+					msg.ParseMode = "Markdown"
+					if _, err := bot.Send(msg); err != nil {
+						log.Printf("[Telegram Error] Failed to send /status response: %v\n", err)
+					}
+				}
+			}
+		}
+	}
+}
 
 func recordBath() {
-	logEntry := models.BathLog{
-		LoggedAt: time.Now(),
-		Note: "Logged via Telegram",
+	logEntry := models.HabitLog{
+		HabitType: "bath",
+		LoggedAt:  time.Now(),
+		Note:      "Logged via Telegram",
 	}
 	database.DB.Create(&logEntry)
 	log.Println("[Telegram] Bath logged successfully via Telegram")
