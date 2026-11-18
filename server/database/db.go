@@ -25,6 +25,7 @@ func InitDB() {
 	err = DB.AutoMigrate(
 		&models.WellbeingLog{},
 		&models.Todo{},
+		&models.HabitLog{},
 	)
 	if err != nil {
 		log.Fatalf("Failed to migrate database tables: %v", err)
