@@ -1,0 +1,12 @@
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Compiled Go binary
+meapi-server
+server/meapi-server
+
+# Environment variables with secrets
+.env
+.env.local
