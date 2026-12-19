@@ -1,4 +1,4 @@
-const API_BASE = "http://localhost:8080/api/v1";
+const API_BASE = "http://20.2.233.145:8080/api/v1";
 
     export async function fetchHealth() {
       try {
