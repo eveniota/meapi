@@ -13,7 +13,7 @@ import (
 
 type LoginRequest struct {
 	Username string `json:"username" binding:"required"`
-	Passowrd string `json:"password" binding:"required"`
+	Password string `json:"password" binding:"required"`
 }
 
 func Login(c *gin.Context) {
@@ -42,8 +42,8 @@ func Login(c *gin.Context) {
 
 	claims := jwt.MapClaims{
 		"sub": adminUser,
-		"exp": time.now().Add(7 * 24 * time.Hour).Unix(),
-		"iat": time.now().Unix(),
+		"exp": time.Now().Add(7 * 24 * time.Hour).Unix(),
+		"iat": time.Now().Unix(),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

@@ -46,7 +46,7 @@ func APIKeyMiddleware(expectedKey string) gin.HandlerFunc {
 	}
 }
 
-func AuthMiddleWare(apiKey, jwtSecret string) gin.HandlerFunc {
+func AuthMiddleware(apiKey, jwtSecret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if apiKey != "" {
 			providedKey := c.GetHeader("X-API-Key")

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Droplet, Bath } from "lucide-react";
 import { fetchBathStatus, logBath, fetchHealth } from "../services/api";
 
-export default function Header() {
+export default function Header({ onLogout }) {
   const [bathStatus, setBathStatus] = useState(null);
   const [isServerOnline, setIsServerOnline] = useState(false);
   const [isLoggingBath, setIsLoggingBath] = useState(false);
@@ -92,6 +92,15 @@ export default function Header() {
             {isLoggingBath ? "..." : "+ Bathed"}
           </button>
         </div>
+
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            className="text-xs bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 px-3 py-1.5 rounded-full text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+          >
+            Logout
+          </button>
+        )}
       </div>
     </header>
   );
