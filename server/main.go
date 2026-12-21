@@ -5,12 +5,14 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"meapi/server/database"
 	"meapi/server/handlers"
 	"meapi/server/services"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func CORSMiddleware() gin.HandlerFunc {
@@ -44,13 +46,43 @@ func APIKeyMiddleware(expectedKey string) gin.HandlerFunc {
 	}
 }
 
+func AuthMiddleWare(apiKey, jwtSecret string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if apiKey != "" {
+			providedKey := c.GetHeader("X-API-Key")
+			if subtle.ConstantTimeCompare([]byte(providedKey), []byte(apiKey)) == 1 {
+				c.Next()
+				return
+			}
+		}
+
+		if jwtSecret != "" {
+			authHeader := c.GetHeader("Authorization")
+			if strings.HasPrefix(authHeader, "Bearer ") {
+				tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
+				token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
+					if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+						return nil, jwt.ErrSignatureInvalid
+					}
+					return []byte(jwtSecret), nil
+				})
+				if err == nil && token.Valid {
+					c.Next()
+					return
+				}
+			}
+		}
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+	}
+}
+
 func main() {
 	log.Println("[meapi] Starting database initialization...")
 	database.InitDB()
-
+	jwtSecret := os.Getenv("JWT_SECRET")
 	apiKey := os.Getenv("API_KEY")
-	if apiKey == "" {
-		log.Println("[meapi] WARNING: API_KEY is not set; /api/v1 routes are unprotected")
+	if apiKey == "" || jwtSecret == "" {
+		log.Fatal("[meapi] API_KEY and JWT_SECRET must be set")
 	}
 
 	services.InitTelegram()
@@ -67,8 +99,10 @@ func main() {
 		})
 	})
 
+	r.POST("/api/auth/login", handlers.Login)
+
 	v1 := r.Group("/api/v1")
-	v1.Use(APIKeyMiddleware(apiKey))
+	v1.Use(AuthMiddleware(apiKey, jwtSecret))
 	{
 		wellbeing := v1.Group("/wellbeing")
 		{
