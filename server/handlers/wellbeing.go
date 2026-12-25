@@ -30,12 +30,21 @@ func SyncBrowserTime(c *gin.Context) {
 	tx := database.DB.Begin()
 
 	for _, item := range payload.Logs {
+		if item.Hour < 0 || item.Hour > 23 || item.DurationSec <= 0 {
+			continue
+		}
+
+		duration := item.DurationSec
+		if duration > 3600 {
+			duration = 3600
+		}
+
 		log := models.WellbeingLog{
 			Source:      "firefox",
 			DomainOrApp: item.Domain,
 			Date:        item.Date,
 			Hour:        item.Hour,
-			DurationSec: item.DurationSec,
+			DurationSec: duration,
 		}
 
 		err := tx.Clauses(clause.OnConflict{
@@ -46,7 +55,7 @@ func SyncBrowserTime(c *gin.Context) {
 				{Name: "hour"},
 			},
 			DoUpdates: clause.Assignments(map[string]interface{}{
-				"duration_sec": gorm.Expr("wellbeing_logs.duration_sec + EXCLUDED.duration_sec"),
+				"duration_sec": gorm.Expr("GREATEST(wellbeing_logs.duration_sec, EXCLUDED.duration_sec)"),
 			}),
 		}).Create(&log).Error
 
