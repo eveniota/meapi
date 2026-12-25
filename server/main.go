@@ -108,6 +108,7 @@ func main() {
 		{
 			wellbeing.POST("/browser", handlers.SyncBrowserTime)
 			wellbeing.GET("/summary", handlers.GetWellbeingSummary)
+			wellbeing.GET("/day", handlers.GetWellbeingDay)
 		}
 
 		todos := v1.Group("/todos")

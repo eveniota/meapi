@@ -4,6 +4,7 @@ import (
 	"meapi/server/database"
 	"meapi/server/models"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -84,5 +85,62 @@ func GetWellbeingSummary(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"daily_totals": totals,
+	})
+}
+
+func GetWellbeingDay(c *gin.Context) {
+	date := c.Query("date")
+	if date == "" {
+		date = time.Now().Format("2006-01-02")
+	}
+
+	type DomainTotal struct {
+		Domain   string `json:"domain"`
+		TotalSec int    `json:"total_sec"`
+	}
+
+	type HourTotal struct {
+		Hour     int `json:"hour"`
+		TotalSec int `json:"total_sec"`
+	}
+
+	domains := make([]DomainTotal, 0)
+	err := database.DB.Model(&models.WellbeingLog{}).
+		Select("domain_or_app as domain, sum(duration_sec) as total_sec").
+		Where("date = ?", date).
+		Group("domain_or_app").
+		Order("total_sec desc").
+		Scan(&domains).Error
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch domain breakdown"})
+		return
+	}
+
+	rawHours := make([]HourTotal, 0)
+	err = database.DB.Model(&models.WellbeingLog{}).
+		Select("hour, sum(duration_sec) as total_sec").
+		Where("date = ?", date).
+		Group("hour").
+		Order("hour asc").
+		Scan(&rawHours).Error
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch hourly breakdown"})
+		return
+	}
+
+	hourMap := make(map[int]int, len(rawHours))
+	for _, h := range rawHours {
+		hourMap[h.Hour] = h.TotalSec
+	}
+
+	hours := make([]HourTotal, 24)
+	for i := 0; i < 24; i++ {
+		hours[i] = HourTotal{Hour: i, TotalSec: hourMap[i]}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"date":    date,
+		"domains": domains,
+		"hours":   hours,
 	})
 }

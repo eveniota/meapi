@@ -65,6 +65,13 @@ export async function fetchWellbeingSummary() {
   return res.json();
 }
 
+export async function fetchWellbeingDay(date) {
+  const query = date ? `?date=${encodeURIComponent(date)}` : "";
+  const res = await authFetch(`/wellbeing/day${query}`);
+  if (!res.ok) throw new Error("Failed to fetch wellbeing day breakdown");
+  return res.json();
+}
+
 export async function fetchBathStatus() {
   const res = await authFetch("/habits/bath/status");
   if (!res.ok) throw new Error("Failed to fetch bath status");

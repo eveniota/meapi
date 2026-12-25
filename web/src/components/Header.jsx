@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Droplet, Bath } from "lucide-react";
 import { fetchBathStatus, logBath, fetchHealth } from "../services/api";
 
@@ -6,23 +6,6 @@ export default function Header({ onLogout }) {
   const [bathStatus, setBathStatus] = useState(null);
   const [isServerOnline, setIsServerOnline] = useState(false);
   const [isLoggingBath, setIsLoggingBath] = useState(false);
-
-  useEffect(() => {
-    checkHealth();
-    loadBath();
-
-    const interval = setInterval(() => {
-      checkHealth();
-      loadBath();
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  async function checkHealth() {
-    const online = await fetchHealth();
-    setIsServerOnline(online);
-  }
 
   async function loadBath() {
     try {
@@ -32,6 +15,28 @@ export default function Header({ onLogout }) {
       // Server offline
     }
   }
+
+  useEffect(() => {
+    let active = true;
+
+    async function refresh() {
+      const online = await fetchHealth();
+      if (active) setIsServerOnline(online);
+      try {
+        const data = await fetchBathStatus();
+        if (active) setBathStatus(data);
+      } catch {
+        // Server offline
+      }
+    }
+
+    refresh();
+    const interval = setInterval(refresh, 30000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, []);
 
   async function handleLogBath() {
     setIsLoggingBath(true);
