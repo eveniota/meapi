@@ -59,18 +59,24 @@ export async function fetchHealth() {
   }
 }
 
-export async function fetchWellbeingSummary() {
-  const res = await authFetch("/wellbeing/summary");
+
+export async function fetchWellbeingSummary(group = "all") {
+  const query = group && group !== "all" ? `?group=${encodeURIComponent(group)}` : "";
+  const res = await authFetch(`/wellbeing/summary${query}`);
   if (!res.ok) throw new Error("Failed to fetch wellbeing summary");
   return res.json();
 }
 
-export async function fetchWellbeingDay(date) {
-  const query = date ? `?date=${encodeURIComponent(date)}` : "";
+export async function fetchWellbeingDay(date, group = "all") {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  if (group && group !== "all") params.set("group", group);
+  const query = params.toString() ? `?${params.toString()}` : "";
   const res = await authFetch(`/wellbeing/day${query}`);
   if (!res.ok) throw new Error("Failed to fetch wellbeing day breakdown");
   return res.json();
 }
+
 
 export async function fetchBathStatus() {
   const res = await authFetch("/habits/bath/status");

@@ -1,12 +1,36 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Clock, TrendingUp, Monitor, Globe } from "lucide-react";
 import { fetchWellbeingSummary, fetchWellbeingDay } from "../services/api";
+
+const FILTER_GROUPS = [
+  { id: "all", label: "All" },
+  { id: "desktop", label: "Desktop" },
+  { id: "mobile", label: "Mobile" },
+];
+
+const SOURCE_LABELS = {
+  firefox: "desktop",
+  "firefox-desktop": "desktop",
+  "firefox-mobile": "mobile web",
+  android: "android",
+};
 
 function getLocalDateStr(dateObj = new Date()) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, "0");
   const d = String(dateObj.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function getLast30Dates() {
+  const dates = [];
+  const today = new Date();
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    dates.push(getLocalDateStr(d));
+  }
+  return dates;
 }
 
 function formatDuration(totalSeconds) {
@@ -22,6 +46,8 @@ function formatDuration(totalSeconds) {
 
 export default function WellbeingSection() {
   const todayStr = getLocalDateStr();
+  const last30Dates = useMemo(() => getLast30Dates(), []);
+  const [group, setGroup] = useState("all");
   const [dailyTotals, setDailyTotals] = useState([]);
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [dayDetail, setDayDetail] = useState({ domains: [], hours: [] });
@@ -32,10 +58,9 @@ export default function WellbeingSection() {
 
     async function loadSummary() {
       try {
-        const data = await fetchWellbeingSummary();
+        const data = await fetchWellbeingSummary(group);
         if (active) {
-          const sorted = (data.daily_totals || []).slice().reverse();
-          setDailyTotals(sorted);
+          setDailyTotals(data.daily_totals || []);
         }
       } catch (err) {
         console.warn("Could not load wellbeing summary:", err);
@@ -50,14 +75,14 @@ export default function WellbeingSection() {
       active = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [group]);
 
   useEffect(() => {
     let active = true;
 
     async function loadDayDetail() {
       try {
-        const data = await fetchWellbeingDay(selectedDate);
+        const data = await fetchWellbeingDay(selectedDate, group);
         if (active) {
           setDayDetail({
             domains: data.domains || [],
@@ -75,22 +100,34 @@ export default function WellbeingSection() {
       active = false;
       clearInterval(interval);
     };
-  }, [selectedDate]);
+  }, [selectedDate, group]);
 
-  const todayEntry = dailyTotals.find((d) => d.date === todayStr);
-  const todayTotalSec = todayEntry ? todayEntry.total_sec : 0;
+  const dailyMap = useMemo(() => {
+    const map = {};
+    for (const d of dailyTotals) {
+      map[d.date] = d.total_sec;
+    }
+    return map;
+  }, [dailyTotals]);
 
-  const totalTrackedSec = dailyTotals.reduce((sum, d) => sum + d.total_sec, 0);
+  const chartDays = last30Dates.map((date) => ({
+    date,
+    total_sec: dailyMap[date] || 0,
+  }));
+
+  const todayTotalSec = dailyMap[todayStr] || 0;
+  const activeDays = dailyTotals.filter((d) => d.total_sec > 0);
+  const totalTrackedSec = activeDays.reduce((sum, d) => sum + d.total_sec, 0);
   const avgDailySec =
-    dailyTotals.length > 0 ? Math.round(totalTrackedSec / dailyTotals.length) : 0;
+    activeDays.length > 0 ? Math.round(totalTrackedSec / activeDays.length) : 0;
 
-  const maxDaySec = Math.max(...dailyTotals.map((d) => d.total_sec), 60);
+  const maxDaySec = Math.max(...chartDays.map((d) => d.total_sec), 60);
   const maxHourSec = Math.max(...dayDetail.hours.map((h) => h.total_sec), 60);
   const selectedTotalSec = dayDetail.domains.reduce((sum, d) => sum + d.total_sec, 0);
 
   return (
     <section className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-5 mb-6 space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div className="flex items-center gap-2.5">
           <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-lg border border-indigo-500/20">
             <Monitor className="w-5 h-5" />
@@ -101,7 +138,24 @@ export default function WellbeingSection() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+            {FILTER_GROUPS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setGroup(item.id)}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  group === item.id
+                    ? "bg-indigo-600 text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center gap-1.5 bg-zinc-800/60 px-3 py-1.5 rounded-lg border border-zinc-700/60">
             <Clock className="w-3.5 h-3.5 text-indigo-400" />
             <span className="text-zinc-400">Today:</span>
@@ -125,16 +179,13 @@ export default function WellbeingSection() {
           <div className="h-28 flex items-center justify-center text-xs text-zinc-500">
             Loading activity data...
           </div>
-        ) : dailyTotals.length === 0 ? (
-          <div className="h-28 flex flex-col items-center justify-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-lg">
-            <span>No activity synced yet.</span>
-          </div>
         ) : (
-          <div className="h-32 flex items-end gap-1.5 pt-4 pb-1 px-1 border-b border-zinc-800/80">
-            {dailyTotals.map((day) => {
+          <div className="h-32 flex items-end gap-1 pt-4 pb-1 px-1 border-b border-zinc-800/80">
+            {chartDays.map((day) => {
               const isSelected = day.date === selectedDate;
               const isToday = day.date === todayStr;
-              const heightPct = Math.max(Math.round((day.total_sec / maxDaySec) * 100), 4);
+              const heightPct =
+                day.total_sec > 0 ? Math.max(Math.round((day.total_sec / maxDaySec) * 100), 6) : 2;
 
               return (
                 <button
@@ -148,12 +199,16 @@ export default function WellbeingSection() {
                   </div>
                   <div
                     style={{ height: `${heightPct}%` }}
-                    className={`w-full rounded-t transition-all duration-300 ${
-                      isSelected
-                        ? "bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.5)]"
-                        : isToday
-                          ? "bg-indigo-500/60 group-hover:bg-indigo-400"
-                          : "bg-zinc-700 group-hover:bg-zinc-500"
+                    className={`w-full max-w-6 rounded-t transition-all duration-300 ${
+                      day.total_sec === 0
+                        ? isSelected
+                          ? "bg-indigo-500/40"
+                          : "bg-zinc-800/70"
+                        : isSelected
+                          ? "bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.5)]"
+                          : isToday
+                            ? "bg-indigo-500/60 group-hover:bg-indigo-400"
+                            : "bg-zinc-700 group-hover:bg-zinc-500"
                     }`}
                   ></div>
                 </button>
@@ -161,6 +216,10 @@ export default function WellbeingSection() {
             })}
           </div>
         )}
+        <div className="flex justify-between text-[10px] text-zinc-500 mt-1 px-1">
+          <span>{last30Dates[0]}</span>
+          <span>Today</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-zinc-800/80">
@@ -168,14 +227,14 @@ export default function WellbeingSection() {
           <div className="flex justify-between items-center text-xs font-medium text-zinc-400 mb-3">
             <span className="flex items-center gap-1.5">
               <Globe className="w-3.5 h-3.5 text-indigo-400" />
-              Websites ({selectedDate === todayStr ? "Today" : selectedDate})
+              Apps &amp; Websites ({selectedDate === todayStr ? "Today" : selectedDate})
             </span>
             <span>{formatDuration(selectedTotalSec)}</span>
           </div>
 
           {dayDetail.domains.length === 0 ? (
             <p className="text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-lg">
-              No websites logged for {selectedDate}.
+              No activity logged for {selectedDate}.
             </p>
           ) : (
             <ul className="space-y-3 max-h-60 overflow-y-auto pr-1">
@@ -183,12 +242,19 @@ export default function WellbeingSection() {
                 const pct =
                   selectedTotalSec > 0 ? Math.round((item.total_sec / selectedTotalSec) * 100) : 0;
                 return (
-                  <li key={item.domain} className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-zinc-200 truncate max-w-[70%]" title={item.domain}>
-                        {item.domain}
+                  <li key={`${item.source}:${item.domain}`} className="space-y-1">
+                    <div className="flex justify-between text-xs gap-2">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-zinc-200 truncate" title={item.domain}>
+                          {item.domain}
+                        </span>
+                        {group === "all" && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 shrink-0">
+                            {SOURCE_LABELS[item.source] || item.source}
+                          </span>
+                        )}
                       </span>
-                      <span className="text-zinc-400 tabular-nums">
+                      <span className="text-zinc-400 tabular-nums shrink-0">
                         {formatDuration(item.total_sec)} ({pct}%)
                       </span>
                     </div>

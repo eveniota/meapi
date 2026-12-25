@@ -1,18 +1,28 @@
 package handlers
 
 import (
+	"net/http"
+	"strings"
+	"time"
+
 	"meapi/server/database"
 	"meapi/server/models"
-	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-type SyncBrowserPayload struct {
-	Logs []struct {
+var allowedWellbeingSources = map[string]bool{
+	"firefox":         true,
+	"firefox-desktop": true,
+	"firefox-mobile":  true,
+	"android":         true,
+}
+
+type SyncWellbeingPayload struct {
+	Source string `json:"source"`
+	Logs   []struct {
 		Domain      string `json:"domain" binding:"required"`
 		Date        string `json:"date" binding:"required"`
 		Hour        int    `json:"hour"`
@@ -20,14 +30,36 @@ type SyncBrowserPayload struct {
 	} `json:"logs" binding:"required"`
 }
 
-func SyncBrowserTime(c *gin.Context) {
-	var payload SyncBrowserPayload
+func applyWellbeingGroup(query *gorm.DB, group string) *gorm.DB {
+	switch strings.ToLower(strings.TrimSpace(group)) {
+	case "desktop":
+		return query.Where("source IN ?", []string{"firefox", "firefox-desktop"})
+	case "mobile":
+		return query.Where("source IN ?", []string{"android", "firefox-mobile"})
+	default:
+		return query
+	}
+}
+
+func ingestWellbeingLogs(c *gin.Context, defaultSource string) {
+	var payload SyncWellbeingPayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
+	source := strings.ToLower(strings.TrimSpace(payload.Source))
+	if source == "" {
+		source = defaultSource
+	}
+
+	if !allowedWellbeingSources[source] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid source"})
+		return
+	}
+
 	tx := database.DB.Begin()
+	ingested := 0
 
 	for _, item := range payload.Logs {
 		if item.Hour < 0 || item.Hour > 23 || item.DurationSec <= 0 {
@@ -39,8 +71,8 @@ func SyncBrowserTime(c *gin.Context) {
 			duration = 3600
 		}
 
-		log := models.WellbeingLog{
-			Source:      "firefox",
+		logEntry := models.WellbeingLog{
+			Source:      source,
 			DomainOrApp: item.Domain,
 			Date:        item.Date,
 			Hour:        item.Hour,
@@ -57,30 +89,44 @@ func SyncBrowserTime(c *gin.Context) {
 			DoUpdates: clause.Assignments(map[string]interface{}{
 				"duration_sec": gorm.Expr("GREATEST(wellbeing_logs.duration_sec, EXCLUDED.duration_sec)"),
 			}),
-		}).Create(&log).Error
+		}).Create(&logEntry).Error
 
 		if err != nil {
 			tx.Rollback()
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upsert wellbeing log"})
 			return
 		}
+		ingested++
 	}
 
 	tx.Commit()
 	c.JSON(http.StatusOK, gin.H{
 		"status":   "success",
-		"ingested": len(payload.Logs),
+		"source":   source,
+		"ingested": ingested,
 	})
 }
 
+func SyncBrowserTime(c *gin.Context) {
+	ingestWellbeingLogs(c, "firefox")
+}
+
+func SyncMobileTime(c *gin.Context) {
+	ingestWellbeingLogs(c, "android")
+}
+
 func GetWellbeingSummary(c *gin.Context) {
+	group := c.Query("group")
+
 	type DailyTotal struct {
 		Date     string `json:"date"`
 		TotalSec int    `json:"total_sec"`
 	}
 
-	var totals []DailyTotal
-	err := database.DB.Model(&models.WellbeingLog{}).
+	totals := make([]DailyTotal, 0)
+	query := applyWellbeingGroup(database.DB.Model(&models.WellbeingLog{}), group)
+
+	err := query.
 		Select("date, sum(duration_sec) as total_sec").
 		Group("date").
 		Order("date desc").
@@ -93,6 +139,7 @@ func GetWellbeingSummary(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
+		"group":        group,
 		"daily_totals": totals,
 	})
 }
@@ -102,9 +149,11 @@ func GetWellbeingDay(c *gin.Context) {
 	if date == "" {
 		date = time.Now().Format("2006-01-02")
 	}
+	group := c.Query("group")
 
 	type DomainTotal struct {
 		Domain   string `json:"domain"`
+		Source   string `json:"source"`
 		TotalSec int    `json:"total_sec"`
 	}
 
@@ -114,10 +163,11 @@ func GetWellbeingDay(c *gin.Context) {
 	}
 
 	domains := make([]DomainTotal, 0)
-	err := database.DB.Model(&models.WellbeingLog{}).
-		Select("domain_or_app as domain, sum(duration_sec) as total_sec").
+	domainQuery := applyWellbeingGroup(database.DB.Model(&models.WellbeingLog{}), group)
+	err := domainQuery.
+		Select("domain_or_app as domain, source, sum(duration_sec) as total_sec").
 		Where("date = ?", date).
-		Group("domain_or_app").
+		Group("domain_or_app, source").
 		Order("total_sec desc").
 		Scan(&domains).Error
 	if err != nil {
@@ -126,7 +176,8 @@ func GetWellbeingDay(c *gin.Context) {
 	}
 
 	rawHours := make([]HourTotal, 0)
-	err = database.DB.Model(&models.WellbeingLog{}).
+	hourQuery := applyWellbeingGroup(database.DB.Model(&models.WellbeingLog{}), group)
+	err = hourQuery.
 		Select("hour, sum(duration_sec) as total_sec").
 		Where("date = ?", date).
 		Group("hour").
@@ -141,7 +192,6 @@ func GetWellbeingDay(c *gin.Context) {
 	for _, h := range rawHours {
 		hourMap[h.Hour] = h.TotalSec
 	}
-
 	hours := make([]HourTotal, 24)
 	for i := 0; i < 24; i++ {
 		hours[i] = HourTotal{Hour: i, TotalSec: hourMap[i]}
@@ -149,6 +199,7 @@ func GetWellbeingDay(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"date":    date,
+		"group":   group,
 		"domains": domains,
 		"hours":   hours,
 	})
