@@ -54,7 +54,7 @@ export default function Header({ onLogout }) {
     <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center py-4 border-b border-zinc-800/80 mb-6 gap-3">
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.7)]"></span>
+          <img src="/logo.png" alt="meapi" className="w-7 h-7 rounded-md" />
           <h1 className="text-xl font-bold tracking-tight text-white">meapi</h1>
         </div>
         <span

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Lock } from "lucide-react";
 import { login } from "../services/api";
 
 export default function Login({ onLogin }) {
@@ -28,10 +27,8 @@ export default function Login({ onLogin }) {
         onSubmit={handleSubmit}
         className="w-full max-w-sm bg-zinc-900/70 border border-zinc-800 rounded-xl p-6 space-y-4"
       >
-        <div className="flex items-center gap-2 mb-2">
-          <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-lg border border-indigo-500/20">
-            <Lock className="w-4 h-4" />
-          </div>
+        <div className="flex items-center gap-3 mb-2">
+          <img src="/logo.png" alt="meapi" className="w-9 h-9 rounded-lg border border-zinc-800" />
           <div>
             <h1 className="text-lg font-semibold text-white">meapi</h1>
             <p className="text-xs text-zinc-400">Sign in to continue</p>
