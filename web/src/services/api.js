@@ -135,3 +135,54 @@ export async function fetchContests() {
     return [];
   }
 }
+
+export async function fetchPlaylists() {
+  const res = await authFetch("/playlists");
+  if (!res.ok) throw new Error("Failed to fetch playlists");
+  const data = await res.json();
+  return data.playlists || [];
+}
+
+export async function addWatchLater(url) {
+  const res = await authFetch("/watchlater", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Failed to add video");
+  return data;
+}
+
+export async function importPlaylist(url) {
+  const res = await authFetch("/playlists/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Failed to import playlist");
+  return data;
+}
+
+export async function togglePlaylistVideo(id, completed) {
+  const res = await authFetch(`/playlists/videos/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ completed }),
+  });
+  if (!res.ok) throw new Error("Failed to update video");
+  return res.json();
+}
+
+export async function deletePlaylistVideo(id) {
+  const res = await authFetch(`/playlists/videos/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete video");
+  return res.json();
+}
+
+export async function deletePlaylist(id) {
+  const res = await authFetch(`/playlists/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete playlist");
+  return res.json();
+}

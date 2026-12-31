@@ -43,6 +43,16 @@ func InitTelegram() {
 	go startTelegramListener()
 }
 
+func escapeMarkdown(s string) string {
+	r := strings.NewReplacer(
+		`_`, `\_`,
+		`*`, `\*`,
+		"`", "\\`",
+		`[`, `\[`,
+	)
+	return r.Replace(s)
+}
+
 func SendTelegramMessage(text string) {
 	if bot == nil {
 		log.Printf("[Telegram Log] %s\n", text)
@@ -109,7 +119,8 @@ func startTelegramListener() {
 				continue
 			}
 
-			text := strings.TrimSpace(strings.ToUpper(update.Message.Text))
+			rawText := strings.TrimSpace(update.Message.Text)
+			text := strings.ToUpper(rawText)
 
 			switch {
 			case text == "/BATH" || text == "BATH DONE":
@@ -122,7 +133,7 @@ func startTelegramListener() {
 				}
 
 			case text == "/START":
-				msg := tgbotapi.NewMessage(chatID, "👋 *meapi connected!*\nI will remind you to drink water and track your bathing schedule.")
+				msg := tgbotapi.NewMessage(chatID, "👋 *meapi connected!*\nCommands: `/bath`, `/status`, `/todo`, `/todos`, `/done <id>`, `/timer <dur> <msg>`, `/timers`, `/cancel <id>`")
 				msg.ParseMode = "Markdown"
 				if _, err := bot.Send(msg); err != nil {
 					log.Printf("[Telegram Error] Failed to send /start response: %v\n", err)
@@ -144,6 +155,102 @@ func startTelegramListener() {
 					if _, err := bot.Send(msg); err != nil {
 						log.Printf("[Telegram Error] Failed to send /status response: %v\n", err)
 					}
+				}
+
+			case strings.HasPrefix(text, "/TIMER "):
+				parts := strings.SplitN(rawText, " ", 3)
+				if len(parts) < 3 {
+					SendTelegramMessage("Usage: `/timer 25m Take a break` (supports `s`, `m`, `h`)")
+					continue
+				}
+				dur, err := time.ParseDuration(parts[1])
+				if err != nil || dur <= 0 {
+					SendTelegramMessage("Invalid duration. Example: `10m`, `1h30m`, `45s`")
+					continue
+				}
+				reminder := models.Reminder{
+					Message: strings.TrimSpace(parts[2]),
+					FireAt:  time.Now().Add(dur),
+				}
+				if err := database.DB.Create(&reminder).Error; err != nil {
+					SendTelegramMessage("Failed to save timer.")
+					continue
+				}
+				SendTelegramMessage(fmt.Sprintf("⏱ Timer #%d set for *%s*: %s", reminder.ID, reminder.FireAt.In(istLocation).Format("03:04 PM"), escapeMarkdown(reminder.Message)))
+
+			case text == "/TIMERS":
+				var active []models.Reminder
+				database.DB.Where("sent = ?", false).Order("fire_at asc").Find(&active)
+				if len(active) == 0 {
+					SendTelegramMessage("No active timers.")
+					continue
+				}
+				var lines []string
+				for _, r := range active {
+					lines = append(lines, fmt.Sprintf("#%d — *%s*: %s", r.ID, r.FireAt.In(istLocation).Format("03:04 PM"), escapeMarkdown(r.Message)))
+				}
+				SendTelegramMessage("⏱ *Active timers:*\n" + strings.Join(lines, "\n"))
+
+			case strings.HasPrefix(text, "/CANCEL "):
+				idStr := strings.TrimSpace(rawText[7:])
+				id, err := strconv.Atoi(idStr)
+				if err != nil {
+					SendTelegramMessage("Usage: `/cancel 3`")
+					continue
+				}
+				res := database.DB.Where("id = ? AND sent = ?", id, false).Delete(&models.Reminder{})
+				if res.RowsAffected == 0 {
+					SendTelegramMessage("Timer not found (or already sent).")
+				} else {
+					SendTelegramMessage(fmt.Sprintf("🗑 Cancelled timer #%d.", id))
+				}
+
+			case text == "/TODO":
+				SendTelegramMessage("Usage: `/todo buy milk` or `/todo high submit assignment`")
+
+			case strings.HasPrefix(text, "/TODO "):
+				body := strings.TrimSpace(rawText[5:])
+				priority := "medium"
+
+				parts := strings.SplitN(body, " ", 2)
+				if len(parts) == 2 {
+					switch strings.ToLower(parts[0]) {
+					case "high", "low", "medium":
+						priority = strings.ToLower(parts[0])
+						body = strings.TrimSpace(parts[1])
+					case "med":
+						priority = "medium"
+						body = strings.TrimSpace(parts[1])
+					}
+				}
+
+				if body == "" {
+					SendTelegramMessage("Usage: `/todo buy milk` or `/todo high submit assignment`")
+					continue
+				}
+
+				todo := models.Todo{Title: body, Priority: priority}
+				if err := database.DB.Create(&todo).Error; err != nil {
+					SendTelegramMessage("Failed to save todo.")
+					continue
+				}
+				SendTelegramMessage(fmt.Sprintf("✅ Added todo #%d (%s): %s", todo.ID, priority, escapeMarkdown(todo.Title)))
+
+			case text == "/TODOS":
+				SendTelegramMessage(FormatPendingTodos("📋 *Pending todos:*"))
+
+			case strings.HasPrefix(text, "/DONE "):
+				idStr := strings.TrimSpace(rawText[5:])
+				id, err := strconv.Atoi(idStr)
+				if err != nil {
+					SendTelegramMessage("Usage: `/done 4`")
+					continue
+				}
+				res := database.DB.Model(&models.Todo{}).Where("id = ?", id).Update("completed", true)
+				if res.RowsAffected == 0 {
+					SendTelegramMessage("Todo not found.")
+				} else {
+					SendTelegramMessage(fmt.Sprintf("☑️ Marked todo #%d done.", id))
 				}
 			}
 		}

@@ -125,6 +125,17 @@ func main() {
 			habits.POST("/bath", handlers.LogBath)
 			habits.GET("/bath/status", handlers.GetBathStatus)
 		}
+
+		playlists := v1.Group("/playlists")
+		{
+			playlists.GET("", handlers.GetPlaylists)
+			playlists.POST("/import", handlers.ImportPlaylist)
+			playlists.DELETE("/:id", handlers.DeletePlaylist)
+			playlists.PUT("/videos/:id", handlers.TogglePlaylistVideo)
+			playlists.DELETE("/videos/:id", handlers.DeletePlaylistVideo)
+		}
+
+		v1.POST("/watchlater", handlers.AddWatchLater)
 	}
 
 	log.Println("[meapi] Server listening on http://localhost:8080")

@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import Header from "./components/Header";
 import WellbeingSection from "./components/WellbeingSection";
+import TodoSection from "./components/TodoSection";
+import PlaylistSection from "./components/PlaylistSection";
 import Login from "./components/Login";
 import { getToken, logout } from "./services/api";
 
@@ -29,6 +31,10 @@ export default function App() {
       />
       <main>
         <WellbeingSection />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          <TodoSection />
+          <PlaylistSection />
+        </div>
       </main>
     </div>
   );

@@ -30,6 +30,9 @@ func InitDB() {
 		&models.WellbeingLog{},
 		&models.Todo{},
 		&models.HabitLog{},
+		&models.Reminder{},
+		&models.Playlist{},
+		&models.PlaylistVideo{},
 	)
 	if err != nil {
 		log.Fatalf("Failed to migrate database tables: %v", err)
